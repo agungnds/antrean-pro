@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -20,6 +21,12 @@ class QueueControllerTest extends TestCase
 
     public function test_register_and_login_flow(): void
     {
+        $weakPassResponse = $this->postJson('/api/register', [
+            'email' => 'weak@example.com',
+            'password' => '123',
+        ]);
+        $weakPassResponse->assertStatus(422);
+
         $registerResponse = $this->postJson('/api/register', [
             'email' => 'Operator@Example.com',
             'password' => 'secret123',
@@ -49,6 +56,7 @@ class QueueControllerTest extends TestCase
                 'success' => true,
                 'email' => 'operator@example.com',
             ]);
+        $this->assertAuthenticated();
 
         $loginFail = $this->postJson('/api/login', [
             'email' => 'operator@example.com',
@@ -59,56 +67,84 @@ class QueueControllerTest extends TestCase
             ->assertJson(['success' => false]);
     }
 
-    public function test_queue_counter_dashboard_and_clear_data_flow(): void
+    public function test_unauthenticated_requests_to_protected_endpoints_are_rejected(): void
     {
-        $email = 'kasir@resto.com';
-        $otherEmail = 'kasir2@resto.com';
+        $this->getJson('/api/latest-number?prefix=A')->assertStatus(401);
+        $this->postJson('/api/next-queue', ['prefix' => 'A'])->assertStatus(401);
+        $this->postJson('/api/clear-data')->assertStatus(401);
+        $this->postJson('/api/logout')->assertStatus(401);
+    }
 
-        $this->getJson('/api/latest-number?email=' . urlencode($email) . '&prefix=A')
+    public function test_authenticated_queue_counter_dashboard_and_idor_isolation(): void
+    {
+        $user1 = User::create([
+            'name' => 'kasir1',
+            'email' => 'kasir@resto.com',
+            'password' => 'secret123',
+        ]);
+        $user2 = User::create([
+            'name' => 'kasir2',
+            'email' => 'kasir2@resto.com',
+            'password' => 'secret123',
+        ]);
+
+        $this->actingAs($user2)
+            ->postJson('/api/next-queue', ['prefix' => 'A'])
+            ->assertStatus(200)
+            ->assertJson(['number' => 1, 'formatted' => 'A001']);
+
+        $this->actingAs($user1);
+
+        $this->getJson('/api/latest-number?prefix=A')
             ->assertStatus(200)
             ->assertJson(['number' => 0]);
 
-        $this->get('/api/dashboard?email=' . urlencode($email))
+        $this->get('/api/dashboard?email=' . urlencode($user1->email))
             ->assertStatus(200)
             ->assertContent('{}');
 
-        $this->postJson('/api/next-queue', ['email' => $email, 'prefix' => 'A'])
+        $this->postJson('/api/next-queue', ['prefix' => '<script>'])
+            ->assertStatus(422);
+
+        $this->postJson('/api/next-queue', ['prefix' => 'A'])
             ->assertStatus(200)
             ->assertJson(['number' => 1, 'formatted' => 'A001']);
 
-        $this->postJson('/api/next-queue', ['email' => $email, 'prefix' => 'A'])
+        $this->postJson('/api/next-queue', ['prefix' => 'A'])
             ->assertStatus(200)
             ->assertJson(['number' => 2, 'formatted' => 'A002']);
 
-        $this->postJson('/api/next-queue', ['email' => $email, 'prefix' => 'B'])
+        $this->postJson('/api/next-queue', ['prefix' => 'B'])
             ->assertStatus(200)
             ->assertJson(['number' => 1, 'formatted' => 'B001']);
 
-        $this->postJson('/api/next-queue', ['email' => $otherEmail, 'prefix' => 'A'])
-            ->assertStatus(200)
-            ->assertJson(['number' => 1, 'formatted' => 'A001']);
-
-        $this->getJson('/api/latest-number?email=' . urlencode($email) . '&prefix=A')
+        $this->getJson('/api/latest-number?prefix=A')
             ->assertStatus(200)
             ->assertJson(['number' => 2]);
 
-        $this->getJson('/api/dashboard?email=' . urlencode($email))
+        $this->getJson('/api/dashboard?email=' . urlencode($user1->email))
             ->assertStatus(200)
             ->assertExactJson([
                 'A' => 'A002',
                 'B' => 'B001',
             ]);
 
-        $this->postJson('/api/clear-data', ['email' => $email])
+        // Even if user1 sends user2's email in payload, server ignores it and only clears user1's data
+        $this->postJson('/api/clear-data', ['email' => $user2->email])
             ->assertStatus(200)
             ->assertJson(['success' => true]);
 
-        $this->get('/api/dashboard?email=' . urlencode($email))
+        $this->get('/api/dashboard?email=' . urlencode($user1->email))
             ->assertStatus(200)
             ->assertContent('{}');
 
-        $this->getJson('/api/dashboard?email=' . urlencode($otherEmail))
+        $this->getJson('/api/dashboard?email=' . urlencode($user2->email))
             ->assertStatus(200)
             ->assertExactJson(['A' => 'A001']);
+
+        $this->postJson('/api/logout')
+            ->assertStatus(200)
+            ->assertJson(['success' => true]);
+        $this->assertGuest();
     }
 }
