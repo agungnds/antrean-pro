@@ -129,10 +129,29 @@ class QueueControllerTest extends TestCase
                 'B' => 'B001',
             ]);
 
+        // Clear only prefix A; prefix B must remain intact
+        $this->postJson('/api/clear-data', ['prefix' => 'A'])
+            ->assertStatus(200)
+            ->assertJson(['success' => true, 'prefix' => 'A']);
+
+        $this->getJson('/api/latest-number?prefix=A')
+            ->assertStatus(200)
+            ->assertJson(['number' => 0]);
+
+        $this->getJson('/api/dashboard?email=' . urlencode($user1->email))
+            ->assertStatus(200)
+            ->assertExactJson([
+                'B' => 'B001',
+            ]);
+
+        // Invalid prefix is rejected
+        $this->postJson('/api/clear-data', ['prefix' => '<script>'])
+            ->assertStatus(422);
+
         // Even if user1 sends user2's email in payload, server ignores it and only clears user1's data
         $this->postJson('/api/clear-data', ['email' => $user2->email])
             ->assertStatus(200)
-            ->assertJson(['success' => true]);
+            ->assertJson(['success' => true, 'prefix' => null]);
 
         $this->get('/api/dashboard?email=' . urlencode($user1->email))
             ->assertStatus(200)

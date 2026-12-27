@@ -176,14 +176,28 @@ class QueueController extends Controller
     }
 
     /**
-     * Menghapus semua riwayat antrean milik operator terautentikasi.
+     * Menghapus riwayat antrean milik operator terautentikasi (per jalur atau semua jalur).
      */
     public function clearUserData(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'prefix' => ['nullable', 'string', 'regex:/^[A-Z]$/'],
+        ]);
+
         $email = strtolower(trim($request->user()->email));
+        $prefix = $validated['prefix'] ?? null;
 
-        QueueHistory::whereRaw('LOWER(email) = ?', [$email])->delete();
+        $query = QueueHistory::whereRaw('LOWER(email) = ?', [$email]);
 
-        return response()->json(['success' => true]);
+        if ($prefix !== null) {
+            $query->where('prefix', $prefix);
+        }
+
+        $query->delete();
+
+        return response()->json([
+            'success' => true,
+            'prefix' => $prefix,
+        ]);
     }
 }

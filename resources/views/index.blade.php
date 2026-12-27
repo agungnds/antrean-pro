@@ -104,8 +104,8 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                     </svg>
                 </div>
-                <h2 class="text-2xl font-bold text-slate-800">Hapus Semua Data?</h2>
-                <p class="text-slate-500 mt-2 text-sm">Tindakan ini akan menghapus seluruh riwayat antrean Anda secara permanen di database. Apakah Anda yakin?</p>
+                <h2 id="clearDataTitle" class="text-2xl font-bold text-slate-800">Hapus Semua Data?</h2>
+                <p id="clearDataDesc" class="text-slate-500 mt-2 text-sm">Tindakan ini akan menghapus seluruh riwayat antrean Anda secara permanen di database. Apakah Anda yakin?</p>
             </div>
             <div class="grid grid-cols-2 gap-3">
                 <button onclick="document.getElementById('clearDataModal').classList.add('hidden')" class="bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold py-3 rounded-xl transition">
@@ -348,6 +348,17 @@
         }
 
         function showClearDataModal() {
+            const titleEl = document.getElementById('clearDataTitle');
+            const descEl = document.getElementById('clearDataDesc');
+
+            if (currentPrefix) {
+                titleEl.innerText = `Hapus Data Jalur ${currentPrefix}?`;
+                descEl.innerText = `Tindakan ini hanya akan menghapus riwayat antrean untuk jalur ${currentPrefix} secara permanen. Jalur lainnya tetap aman. Apakah Anda yakin?`;
+            } else {
+                titleEl.innerText = "Hapus Semua Data?";
+                descEl.innerText = "Tindakan ini akan menghapus seluruh riwayat antrean dari semua jalur secara permanen di database. Apakah Anda yakin?";
+            }
+
             document.getElementById('clearDataModal').classList.remove('hidden');
         }
 
@@ -355,15 +366,20 @@
             const btn = document.getElementById('confirmClearBtn');
             btn.innerText = "Menghapus..."; btn.disabled = true;
 
-            apiPost('/api/clear-data', { email: currentUser })
+            const payload = currentPrefix
+                ? { email: currentUser, prefix: currentPrefix }
+                : { email: currentUser };
+
+            apiPost('/api/clear-data', payload)
                 .then(res => {
                     btn.innerText = "Ya, Hapus Data"; btn.disabled = false;
                     document.getElementById('clearDataModal').classList.add('hidden');
                     if (res.success) {
                         currentRawNumber = 0;
-                        if (currentPrefix) updateDisplay(currentPrefix + "000");
+                        if (currentPrefix) {
+                            updateDisplay(currentPrefix + "000");
+                        }
                         refreshDashboard();
-                        backToPrefix();
                     }
                 })
                 .catch(err => {
@@ -556,6 +572,7 @@
         }
 
         function backToPrefix() {
+            currentPrefix = null;
             document.getElementById('counterAction').classList.add('hidden');
             document.getElementById('prefixAction').classList.remove('hidden');
         }
