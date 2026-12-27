@@ -6,6 +6,7 @@ use App\Models\QueueHistory;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\View\View;
@@ -21,12 +22,12 @@ class QueueController extends Controller
     }
 
     /**
-     * Validasi Login Operator (setara checkLogin di code.gs).
+     * Validasi Login Operator dan buat sesi autentikasi di server.
      */
     public function checkLogin(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'email' => ['required', 'string'],
+            'email' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string'],
         ]);
 
@@ -34,6 +35,9 @@ class QueueController extends Controller
         $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
         if ($user && Hash::check($validated['password'], $user->password)) {
+            Auth::login($user);
+            $request->session()->regenerate();
+
             return response()->json([
                 'success' => true,
                 'email' => $user->email,
@@ -44,13 +48,28 @@ class QueueController extends Controller
     }
 
     /**
-     * Mendaftarkan User Baru (setara registerUser di code.gs).
+     * Logout operator dan invalidate sesi.
+     */
+    public function logout(Request $request): JsonResponse
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return response()->json([
+            'success' => true,
+            'csrfToken' => csrf_token(),
+        ]);
+    }
+
+    /**
+     * Mendaftarkan User Baru dengan panjang password minimal 8 karakter.
      */
     public function registerUser(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'email' => ['required', 'string', 'max:255'],
-            'password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8'],
         ]);
 
         $email = strtolower(trim($validated['email']));
@@ -72,16 +91,15 @@ class QueueController extends Controller
     }
 
     /**
-     * Ambil nomor terakhir untuk user + prefix tertentu (setara getLatestNumber di code.gs).
+     * Ambil nomor terakhir untuk operator terautentikasi + prefix tertentu.
      */
     public function getLatestNumber(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'email' => ['required', 'string'],
-            'prefix' => ['required', 'string', 'max:10'],
+            'prefix' => ['required', 'string', 'regex:/^[A-Z]$/'],
         ]);
 
-        $email = strtolower(trim($validated['email']));
+        $email = strtolower(trim($request->user()->email));
         $prefix = $validated['prefix'];
 
         $lastNum = QueueHistory::whereRaw('LOWER(email) = ?', [$email])
@@ -95,12 +113,12 @@ class QueueController extends Controller
     }
 
     /**
-     * Ambil nomor terbaru tiap prefix berdasarkan EMAIL tertentu (setara getDashboardData di code.gs).
+     * Ambil nomor terbaru tiap prefix berdasarkan EMAIL tertentu (Monitor Publik).
      */
     public function getDashboardData(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'email' => ['required', 'string'],
+            'email' => ['required', 'string', 'max:255'],
         ]);
 
         $email = strtolower(trim($validated['email']));
@@ -120,16 +138,15 @@ class QueueController extends Controller
     }
 
     /**
-     * Tambah antrean baru (setara nextQueue di code.gs).
+     * Tambah antrean baru untuk operator terautentikasi.
      */
     public function nextQueue(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'email' => ['required', 'string'],
-            'prefix' => ['required', 'string', 'max:10'],
+            'prefix' => ['required', 'string', 'regex:/^[A-Z]$/'],
         ]);
 
-        $email = strtolower(trim($validated['email']));
+        $email = strtolower(trim($request->user()->email));
         $prefix = $validated['prefix'];
 
         $result = DB::transaction(function () use ($email, $prefix): array {
@@ -159,15 +176,11 @@ class QueueController extends Controller
     }
 
     /**
-     * Menghapus semua riwayat antrean berdasarkan email user (setara clearUserData di code.gs).
+     * Menghapus semua riwayat antrean milik operator terautentikasi.
      */
     public function clearUserData(Request $request): JsonResponse
     {
-        $validated = $request->validate([
-            'email' => ['required', 'string'],
-        ]);
-
-        $email = strtolower(trim($validated['email']));
+        $email = strtolower(trim($request->user()->email));
 
         QueueHistory::whereRaw('LOWER(email) = ?', [$email])->delete();
 
