@@ -248,7 +248,7 @@
         // Cache data terakhir untuk mendeteksi perubahan antrean di monitor publik
         let lastDashboardData = null;
 
-        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+        let csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
 
         async function apiPost(url, payload) {
             const response = await fetch(url, {
@@ -505,10 +505,17 @@
                     : "bg-white border-slate-100 shadow-sm text-slate-800";
 
                 card.className = `${themeClasses} p-8 rounded-[2.5rem] border-2 flex flex-col items-center justify-center transition-all-300 transform hover:scale-[1.01]`;
-                card.innerHTML = `
-                    <div class="text-blue-500 font-black uppercase tracking-widest mb-2 ${labelSize}">LOKET ${prefix}</div>
-                    <div class="font-black leading-none tabular-nums ${fontSize}">${data[prefix]}</div>
-                `;
+
+                const labelEl = document.createElement('div');
+                labelEl.className = `text-blue-500 font-black uppercase tracking-widest mb-2 ${labelSize}`;
+                labelEl.textContent = `LOKET ${prefix}`;
+
+                const numberEl = document.createElement('div');
+                numberEl.className = `font-black leading-none tabular-nums ${fontSize}`;
+                numberEl.textContent = data[prefix];
+
+                card.appendChild(labelEl);
+                card.appendChild(numberEl);
                 container.appendChild(card);
             });
         }
@@ -564,6 +571,16 @@
         }
 
         function logout() {
+            if (currentUser) {
+                apiPost('/api/logout', {})
+                    .then(res => {
+                        if (res && res.csrfToken) {
+                            csrfToken = res.csrfToken;
+                            document.querySelector('meta[name="csrf-token"]').setAttribute('content', csrfToken);
+                        }
+                    })
+                    .catch(() => {});
+            }
             hideAll();
             currentUser = ""; dashboardEmail = ""; isDarkMode = false; lastDashboardData = null;
             document.getElementById('email').value = ""; document.getElementById('password').value = "";
